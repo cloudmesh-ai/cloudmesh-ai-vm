@@ -1,6 +1,7 @@
 import re
 from unittest.mock import MagicMock
 import shlex
+from cloudmesh.ai.vm.exceptions import VMProviderError
 
 import pytest
 
@@ -249,3 +250,38 @@ def test_delete_key_escaping(provider):
     ]
 
     provider._run_command.assert_called_with(expected_cmd)
+
+def test_run_command_propagates_guest_exec_failure(provider):
+    """Guest execution failures must not appear as successful results."""
+    provider.exists = MagicMock(return_value=True)
+    provider._run_command.side_effect = RuntimeError(
+        "exec failed: IP not available"
+    )
+
+    with pytest.raises(VMProviderError, match="IP not available"):
+        provider.run_command("test-vm", "hostname")
+
+
+def test_run_command_success(provider):
+    """Successful guest commands return their output."""
+    provider.exists = MagicMock(return_value=True)
+    provider._run_command.return_value = MagicMock(
+        stdout="demo-host\n", returncode=0
+    )
+
+    result = provider.run_command("test-vm", "hostname")
+
+    assert result == "demo-host\n"
+    provider._run_command.assert_called_once_with(
+        ["multipass", "exec", "test-vm", "--", "sh", "-c", "hostname"]
+    )
+
+
+def test_run_command_missing_vm(provider):
+    """Missing VMs raise an error without executing a command."""
+    provider.exists = MagicMock(return_value=False)
+
+    with pytest.raises(VMProviderError, match="VM missing-vm not found"):
+        provider.run_command("missing-vm", "hostname")
+
+    provider._run_command.assert_not_called()

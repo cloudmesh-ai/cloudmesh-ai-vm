@@ -696,21 +696,28 @@ class Provider(LocalBaseManager):
             return False
 
 
+
     def run_command(self, name: str, cmd: str) -> str:
         """
-        Executes a command on the Multipass VM.
+        Execute a command inside a Multipass VM.
+
+        Raises VMProviderError when the VM does not exist
+        or guest command execution fails.
         """
         if not name or not self.exists(name):
             raise VMProviderError(f"VM {name} not found.")
 
         try:
-            # multipass exec <vm> -- <command>
             result = self._run_command(
                 [self.CLI, "exec", name, "--", "sh", "-c", cmd]
             )
             return result.stdout
+        except VMProviderError:
+            raise
         except Exception as e:
-            return f"Error executing command: {e}"
+            raise VMProviderError(
+                f"Error executing command on Multipass VM {name}: {e}"
+            ) from e
 
     def shelve(self, name: str | None = None) -> bool:
         """
