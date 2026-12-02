@@ -841,6 +841,7 @@ def lease_start_setup(provider, monkeypatch):
 
     cm.chi.server.list_keypair.return_value = []
     cm.chi.server.get_server.return_value = None
+    cm.chi.server.get_server_id.return_value = None
     cm.chi.server.get_flavor_id.return_value = "flavor-123"
 
     with (
