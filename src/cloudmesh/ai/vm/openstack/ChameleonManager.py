@@ -746,8 +746,6 @@ class Provider(CloudBaseManager):
 
             actual_flavor_name = lease.get_reserved_flavors()[0].name
 
-            # Ensure a fresh Server mock instance for each start invocation to avoid stale side effects.
-            chi.server.Server.return_value = MagicMock()
             s = chi.server.Server(
                 name=vm_name,
                 image_name=image_name,
@@ -1235,13 +1233,18 @@ class Provider(CloudBaseManager):
                     )
 
             resource_details = f"VM name: {vm_name}"
+            if server is not None:
+                failed_server_id = getattr(server, "id", None)
+                if isinstance(failed_server_id, str) and failed_server_id:
+                    resource_details += f", VM ID: {failed_server_id}"
             if lease_id is not None:
                 resource_details += f", lease ID: {lease_id}"
 
             message = (
                 f"CHI start failed for {self.cloud_name}: {e}. "
                 f"{resource_details}. Provisioning may have left resources "
-                "allocated; inspect them before attempting cleanup."
+                "allocated; inspect them before attempting cleanup. "
+                "Inspect Chameleon resources before retrying."
             )
             if cleanup_details:
                 message += " Cleanup: " + " ".join(cleanup_details)
