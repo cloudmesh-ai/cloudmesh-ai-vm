@@ -729,39 +729,44 @@ class Provider(CloudBaseManager):
             server = None
             servers = chi.server.list_servers()
 
-            # 1. Try direct lookup via get_server
-            try:
-                server = chi.server.get_server(name)
-            except Exception:
-                pass
+            # Resolve deletion targets against the authoritative server list.
+            # Never trust an unverified get_server() response or assume that
+            # the only available VM is the requested VM.
+            import re
+            from cloudmesh.ai.vm.logger import logger
 
-            # 2. Try matching name or ID from the list
-            if not server:
-                for s in servers:
-                    s_name = getattr(s, "name", "")
-                    s_id = str(getattr(s, "id", ""))
-                    print(f"Checking server: {s_name} ({s_id})")
-                    if (
-                        s_name == name
-                        or s_id == name
-                        or name in s_id
-                        or s_id.startswith(str(name))
-                    ):
-                        server = s
-                        break
+            identifier = str(name)
+            exact_matches = [
+                s for s in servers
+                if getattr(s, "name", None) == identifier
+                or str(getattr(s, "id", "")) == identifier
+            ]
 
-            # 3. Ultimate Fallback: If only ONE server exists in this project/site,
-            # assume this is the one the user meant to delete (handles internal UUID mismatch)
-            if not server and len(servers) == 1:
-                server = servers[0]
-                print(
-                    f"Notice: '{name}' did not match directly, but exactly one server was found. Targeting: {server.name}"
+            if len(exact_matches) > 1:
+                logger.warning(
+                    f"CHI delete: Ambiguous VM identifier '{identifier}'."
                 )
+                return False
 
-            if not server:
-                from cloudmesh.ai.vm.logger import logger
+            if len(exact_matches) == 1:
+                server = exact_matches[0]
+            else:
+                # Allow unique hexadecimal ID prefixes of at least 8 chars.
+                # Arbitrary substrings and short prefixes are not permitted.
+                if re.fullmatch(r"[0-9a-fA-F]{8,}", identifier):
+                    prefix_matches = [
+                        s for s in servers
+                        if isinstance(getattr(s, "id", None), str)
+                        and s.id.lower().startswith(identifier.lower())
+                    ]
 
-                logger.warning(f"CHI delete: Server '{name}' not found.")
+                    if len(prefix_matches) == 1:
+                        server = prefix_matches[0]
+
+            if server is None:
+                logger.warning(
+                    f"CHI delete: No unique verified VM matches '{identifier}'."
+                )
                 return False
 
             server_id = getattr(server, "id", None)
@@ -769,7 +774,7 @@ class Provider(CloudBaseManager):
 
             # 4. Safely release floating IP using the actual server name
             try:
-                self.release_floating_ip(server_name)
+                self.release_floating_ip(server_name, server=server)
             except Exception as fip_err:
                 from cloudmesh.ai.vm.logger import logger
 
@@ -1285,11 +1290,14 @@ class Provider(CloudBaseManager):
         )
         return True
 
-    def _get_floating_ip(self, name: str) -> str | None:
+    def _get_floating_ip(self, name: str, server: Any | None = None) -> str | None:
         """Internal helper to retrieve the floating IP address of a VM."""
         self._setup_chi_context()
         try:
-            server = chi.server.get_server(name)
+            # Reuse a previously verified server during deletion.
+            # Preserve name-based resolution for existing callers.
+            if server is None:
+                server = chi.server.get_server(name)
             if not server:
                 return None
             addresses = getattr(server, "addresses", {})
@@ -1363,14 +1371,17 @@ class Provider(CloudBaseManager):
             logger.error(f"CHI assign_floating_ip failed for {name}: {e}")
             return None
 
-    def release_floating_ip(self, name: str) -> bool:
+    def release_floating_ip(self, name: str, server: Any | None = None) -> bool:
         """Releases the floating IP associated with the VM."""
         self._setup_chi_context()
         try:
-            server = chi.server.get_server(name)
+            # During deletion, reuse the already-verified server.
+            # Keep name-based lookup for existing standalone callers.
+            if server is None:
+                server = chi.server.get_server(name)
             if not server:
                 return False
-            fip = self._get_floating_ip(name)
+            fip = self._get_floating_ip(name, server=server)
             if fip:
                 server.detach_floating_ip(fip, delete=True)
                 return True
