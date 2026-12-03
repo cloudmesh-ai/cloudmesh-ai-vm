@@ -1,4 +1,5 @@
 import logging
+from unicodedata import name
 logger = logging.getLogger("cloudmesh.ai.vm")
 
 import subprocess
@@ -129,13 +130,29 @@ class Provider(LibcloudManager):
 
 
     def exists(self, name: str) -> bool:
-        """Check whether an AWS EC2 instance exists by name or ID."""
+        # Check AWS VM existence without hiding API failures.
         if not name:
             return False
+
         try:
-            return self._find_node(name) is not None
-        except Exception:
-            return False
+            nodes = self.driver.list_nodes()
+        except Exception as exc:
+            raise VMProviderError(
+                f"Unable to check AWS VM {name}: {exc}"
+            ) from exc
+
+        # Preserve the shared lookup's exact-name-first behavior.
+        node = next(
+            (n for n in nodes if getattr(n, "name", None) == name),
+            None,
+        )
+        if node is not None:
+            return True
+
+        return any(
+            getattr(n, "id", None) == name
+            for n in nodes
+        )
 
     def info(self, name: str | None = None, kind: str = "vm") -> dict[str, Any]:
         """Return information about an EC2 instance by name or ID."""

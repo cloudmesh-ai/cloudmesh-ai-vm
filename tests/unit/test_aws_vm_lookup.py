@@ -147,3 +147,29 @@ def test_release_floating_ip_targets_exact_name_match(
         elastic_ip=address,
         domain="vpc",
     )
+
+def test_aws_exists_reports_api_failure(aws_provider):
+    """AWS API failures must not be reported as missing VMs."""
+    from cloudmesh.ai.vm.exceptions import VMProviderError
+
+    aws_provider.driver.list_nodes.side_effect = RuntimeError(
+        "AWS API unavailable"
+    )
+
+    with pytest.raises(VMProviderError, match="AWS API unavailable"):
+        aws_provider.exists("test-vm")
+
+@pytest.mark.parametrize(
+    ("nodes", "identifier", "expected"),
+    [
+        ([make_node("test-vm", "i-123")], "test-vm", True),
+        ([make_node("other-vm", "i-123")], "i-123", True),
+        ([make_node("other-vm", "i-123")], "missing-vm", False),
+        ([], "missing-vm", False),
+    ],
+)
+def test_aws_exists_lookup(aws_provider, nodes, identifier, expected):
+    """Check AWS existence by exact name or ID, including missing VMs."""
+    aws_provider.driver.list_nodes.return_value = nodes
+
+    assert aws_provider.exists(identifier) is expected
