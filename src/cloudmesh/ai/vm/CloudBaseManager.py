@@ -12,7 +12,6 @@ from rich.text import Text
 # The sanitiser removes any credential‑like fragments from strings that will be
 # displayed to the user.  By applying it to ``print_ansi`` we guarantee that even
 # rich‑console output cannot leak secrets.
-from cloudmesh.ai.command._shared.providers_utils import sanitize_output
 
 from .base import BaseVMProvider
 
@@ -284,6 +283,8 @@ class CloudBaseManager(BaseVMProvider, ABC):
         no credential‑like fragments are written to the console or stdout.
         """
         # Convert each argument to a string and sanitise it.
+        from cloudmesh.ai.command._shared.providers_utils import sanitize_output
+
         safe_args = [sanitize_output(str(a)) for a in args]
         if self.console:
             self.console.print(*safe_args, **kwargs)
@@ -297,6 +298,8 @@ class CloudBaseManager(BaseVMProvider, ABC):
         embedded secrets (tokens, passwords, etc.) before it reaches the console
         or stdout.
         """
+        from cloudmesh.ai.command._shared.providers_utils import sanitize_output
+
         safe_text = sanitize_output(text)
         if self.console:
             self.console.print(Text.from_ansi(safe_text), **kwargs)

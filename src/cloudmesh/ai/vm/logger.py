@@ -4,7 +4,6 @@ import sys
 # Import the sanitiser that strips secrets from any log message. This function
 # lives in the command utilities module and already knows the patterns that
 # need to be redacted (API keys, passwords, tokens, etc.).
-from cloudmesh.ai.command._shared.providers_utils import sanitize_output
 
 
 def setup_logger(name: str, level=logging.INFO):
@@ -50,6 +49,8 @@ def setup_logger(name: str, level=logging.INFO):
                 # Format the original message with its arguments first.
                 formatted = record.getMessage()
                 # Apply secret redaction.
+                from cloudmesh.ai.command._shared.providers_utils import sanitize_output
+
                 sanitized = sanitize_output(formatted)
                 # Replace the message and clear any arguments to avoid re‑formatting.
                 record.msg = sanitized
