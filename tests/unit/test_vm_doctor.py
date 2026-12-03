@@ -222,8 +222,22 @@ def test_doctor_json_output():
         return_value=provider,
     ), patch(
         "cloudmesh.ai.command.vm.doctor.render_table"
-    ) as mock_render:
-        # ``--json`` forces JSON output; render_table should not be called.
+    ) as mock_render, patch(
+        "cloudmesh.ai.command.vm.doctor.Wsl2Provider"
+    ) as mock_wsl, patch(
+        "cloudmesh.ai.command.vm.doctor.LimaProvider"
+    ) as mock_lima, patch(
+        "cloudmesh.ai.command.vm.doctor.MultipassProvider"
+    ) as mock_multipass, patch(
+        "cloudmesh.ai.command.vm.doctor.importlib_metadata.version",
+        return_value="3.9.1",
+    ):
+        # Supply deterministic versions that meet Doctor's minimums.
+        mock_wsl.return_value.version = ["3.0.5"]
+        mock_lima.return_value.version = ["2.3.0"]
+        mock_multipass.return_value.version = ["1.17.2"]
+
+        # JSON output must not use table rendering.
         result = runner.invoke(doctor, ["--json"])
 
     assert result.exit_code == 0
