@@ -132,9 +132,7 @@ def ssh(ctx: click.Context, name: str | None = None, **kwargs) -> None:
         # Use subprocess.run without capture_output to allow interactive session
         result = subprocess.run(ssh_cmd)
         if result.returncode != 0:
-            raise VMCommandError(
-                f"SSH connection failed (exit code {result.returncode})."
-            )
+            raise VMCommandError(f"SSH connection failed (exit code {result.returncode}).")
     except KeyboardInterrupt:
         pass
     except VMCommandError:
