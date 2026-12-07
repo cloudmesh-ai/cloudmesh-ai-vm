@@ -1,0 +1,80 @@
+Yes, you can script the entire VirtualBox VM creation and unattended Windows 11 installation from the macOS Terminal using VBoxManage. [1] (https://forums.virtualbox.org/viewtopic.php?t=104042), [2] (https://backup.education/showthread.php?tid=3007)
+Below is a complete bash script (create-win11.sh) that builds the VM, configures TPM 2.0 and Secure Boot, sets up the unattended install to skip the product key, and boots headless. [1] (https://backup.education/showthread.php?tid=3007), [2] (https://hypestkey.com/fix-windows-cannot-read-product-key-virtualbox/)
+
+1. Create and Run the Automation Script
+
+Save this as create-win11.sh, update the ISO_PATH variable, and run chmod +x create-win11.sh && ./create-win11.sh:
+bash
+#!/usr/bin/env bash
+set -e
+
+# --- CONFIGURATION ---
+VM_NAME="Win11-Auto"
+ISO_PATH="$HOME/Downloads/Win11_24H2_English_Arm64.iso" # Update to your ISO path
+VM_USER="admin"
+VM_PASS="Password123!"
+DISK_SIZE_MB=65536 # 64 GB
+RAM_MB=8192        # 8 GB
+CPUS=4
+
+# Auto-detect Apple Silicon vs Intel Mac
+ARCH=$(uname -m)
+if [[ "$ARCH" == "arm64" ]]; then
+  OS_TYPE="Windows11_arm64"
+else
+  OS_TYPE="Windows11_64"
+fi
+
+# 1. Create and register the VM
+VBoxManage createvm --name "$VM_NAME" --ostype "$OS_TYPE" --register
+
+# 2. Configure CPU, RAM, EFI, Secure Boot, and TPM 2.0 (required for Win11)
+VBoxManage modifyvm "$VM_NAME" \
+  --memory "$RAM_MB" \
+  --cpus "$CPUS" \
+  --firmware efi \
+  --tpm-type 2.0 \
+  --graphicscontroller vboxsvga \
+  --vram 128 \
+  --nic1 nat \
+  --nictype1 virtio
+
+# Enable Secure Boot
+VBoxManage modifyvm "$VM_NAME" --secureboot on
+
+# 3. Create virtual hard drive and storage controllers
+VM_DIR=$(dirname "$(VBoxManage showvminfo "$VM_NAME" --machinereadable | grep '^CfgFile=' | cut -d'"' -f2)")
+VDI_PATH="$VM_DIR/$VM_NAME.vdi"
+
+VBoxManage createmedium disk --filename "$VDI_PATH" --size "$DISK_SIZE_MB" --format VDI
+VBoxManage storagectl "$VM_NAME" --name "SATA" --add sata --controller IntelAhci
+VBoxManage storageattach "$VM_NAME" --storagectl "SATA" --port 0 --device 0 --type hdd --medium "$VDI_PATH"
+
+# 4. Configure Unattended Installation (skips product key & creates local user)
+# Uses Microsoft's generic Pro setup key (GVLK) to bypass the prompt without activating
+VBoxManage unattended install "$VM_NAME" \
+  --iso="$ISO_PATH" \
+  --user="$VM_USER" \
+  --password="$VM_PASS" \
+  --full-user-name="$VM_USER" \
+  --key="W269N-WFGWX-YVC9B-4J6C9-T83GX" \
+  --image-index=6 \
+  --install-additions \
+  --time-zone="UTC"
+
+# 5. Start the VM headless (no GUI window)
+VBoxManage startvm "$VM_NAME" --type headless
+
+echo "VM '$VM_NAME' is installing in the background."
+echo "Check status with: VBoxManage showvminfo \"$VM_NAME\" | grep State"
+Use code with caution.
+
+Key Details to Know
+
+• Generic Key Trick (--key): Passing Microsoft's public Generic Volume License Key (GVLK) for Windows 11 Pro (W269N-WFGWX-YVC9B-4J6C9-T83GX) prevents VirtualBox's unattended installer from throwing a "cannot read product key" error. It installs Windows 11 Pro in an unactivated state—identical to clicking "I don't have a product key". [1] (https://hypestkey.com/fix-windows-cannot-read-product-key-virtualbox/)
+• Edition Index (--image-index): On standard multi-edition Windows 11 ISOs, index 1 is typically Windows 11 Home (use generic key TX9XD-98N7V-6WMQ6-BX7FG-H8Q99) and index 6 is Windows 11 Pro. You can check exact indexes on your ISO via VBoxManage unattended detect --iso=/path/to/win11.iso.
+• "Press any key to boot from CD/DVD": On some EFI builds, Windows Setup pauses briefly at boot waiting for a keypress. If the install stalls at startup, send a Spacebar press via CLI: [1] (https://forums.virtualbox.org/viewtopic.php?t=104042), [2] (https://forum.proxmox.com/threads/fully-unattended-windows-11-installation-avoid-press-any-key-to-boot-from-cd-or-dvd.162252/)bash
+VBoxManage controlvm "Win11-Auto" keyboardputscancode 39 b9
+Use code with caution.
+• Apple Silicon Networking: On ARM64 Macs, Windows 11 doesn't include built-in virtio-net drivers out of the box. If you need internet immediately after setup, attach the Fedora VirtIO-Win ISO (--auxiliary-base-path or secondary DVD drive) so Guest Additions/drivers can install. [1] (https://ashley-cameron.com/blog/guide-for-setting-up-virtualbox-with-windows-11-on-mac-arm64/)
+If you tell me whether you need SSH/RDP access configured automatically after boot or want to auto-download the Windows 11 ISO inside the script, I can add those steps for you.
