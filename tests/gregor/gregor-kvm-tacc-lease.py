@@ -2,12 +2,6 @@ import datetime
 import os
 import time
 
-# Set OS_CLOUD early to ensure all libraries pick it up
-os.environ["OS_CLOUD"] = "chameleon"
-os.environ["OS_CLOUD_CONFIG_FILE"] = os.path.expanduser(
-    "~/.config/openstack/clouds.yaml"
-)
-
 import sys
 import traceback
 import uuid
@@ -16,6 +10,10 @@ import chi
 import openstack
 from blazarclient.v1.client import Client
 from chi import context, keypair, lease, network, server
+
+# Set OS_CLOUD early to ensure all libraries pick it up
+os.environ["OS_CLOUD"] = "chameleon"
+os.environ["OS_CLOUD_CONFIG_FILE"] = os.path.expanduser("~/.config/openstack/clouds.yaml")
 
 
 def banner(msg):
@@ -88,9 +86,9 @@ except Exception as e:
 
 # 2. Reserve a KVM flavor resource for 6 hours
 print("Creating resource lease...")
-l = lease.Lease(lease_name, duration=datetime.timedelta(hours=6))
-l.add_flavor_reservation(id=chi.server.get_flavor_id("m1.small"), amount=1)
-l.submit(idempotent=True)
+_lease = lease.Lease(lease_name, duration=datetime.timedelta(hours=6))
+_lease.add_flavor_reservation(id=chi.server.get_flavor_id("m1.small"), amount=1)
+_lease.submit(idempotent=True)
 
 # 3. Launch the virtual machine instance
 print("Launching server instance...")
@@ -99,7 +97,10 @@ image_name = "CC-Ubuntu24.04"
 s = server.Server(
     name=server_name,
     image_name=image_name,
-    flavor_name=l.get_reserved_flavors()[0].name,
+    # Use the flavor from the lease reservation. The lease object is stored in
+    # the variable `_lease`; the previous reference to `l` was a typo that caused
+    # an undefined name lint error (F821).
+    flavor_name=_lease.get_reserved_flavors()[0].name,
     key_name=key.key_name,
 )
 s.submit(idempotent=True, show="text")
@@ -122,9 +123,7 @@ for i in range(10):
         else:
             raise
 else:
-    raise chi.exception.ResourceError(
-        "Timed out waiting for network ports to route Floating IP"
-    )
+    raise chi.exception.ResourceError("Timed out waiting for network ports to route Floating IP")
 
 s.refresh()
 
@@ -134,9 +133,7 @@ sg_list = network.list_security_groups(name_filter="allow-ssh")
 if sg_list:
     sg = sg_list[0]
 else:
-    sg = network.SecurityGroup(
-        {"name": "allow-ssh", "description": "Enable SSH traffic on TCP port 22"}
-    )
+    sg = network.SecurityGroup({"name": "allow-ssh", "description": "Enable SSH traffic on TCP port 22"})
     sg.add_rule("ingress", "tcp", 22)
     sg.submit()
 

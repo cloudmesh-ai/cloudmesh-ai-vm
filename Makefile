@@ -3,19 +3,26 @@
 ######################################################################
 
 # Variables
-PYTHON       := python
-PIP          := $(PYTHON) -m pip
-PACKAGE_NAME := $(shell basename $(CURDIR))
-COMMAND_NAME := cmc
-TWINE        := $(PYTHON) -m twine
-VERSION_FILE := VERSION
-GIT          := git
-PYENVVERSION := $(shell pyenv version-name)
+# ---------------------------------------------------------------------------
+# Use the virtual‑environment created by the repository's setup script.
+# This ensures that all commands (including pytest) run against the same
+# isolated Python interpreter and package set.
+VENV_BIN      := /Users/grey/work/cloudmesh-ai-vm/.venv/bin
+PYTHON        := $(VENV_BIN)/python
+PIP           := $(PYTHON) -m pip
+PYTEST        := $(VENV_BIN)/pytest
+PACKAGE_NAME  := $(shell basename $(CURDIR))
+COMMAND_NAME  := cmc
+TWINE         := $(PYTHON) -m twine
+VERSION_FILE  := VERSION
+GIT           := git
+PYENVVERSION  := $(shell pyenv version-name)
 
 # Repository information for API calls (override if needed)
 GITHUB_REPO   := cloudmesh-ai/cloudmesh-ai-vm
-
-.PHONY: help install clean build test reinstall \ doc view check tag release test-html test-cov setup-test uninstall-all tmp-setup doc view publish requirements
+.PHONY: help install clean build test reinstall \
+  doc view check tag release test-html test-cov setup-test uninstall-all tmp-setup doc view publish requirements
+.PHONY: precommit ensure-precommit install-precommit-hook run-precommit
 
 help:
 	@echo
@@ -34,6 +41,7 @@ help:
 	@echo "  doc           - Build documentation using mkdocs"
 	@echo "  view          - Preview documentation locally"
 	@echo "  view          - Start documentation server"
+	@echo "  precommit      - Install pre-commit (if missing) and run all hooks"
 	@echo
 		@echo "  publish       - Deploy documentation to GitHub Pages"
 	@echo "  requirements   - Update requirements.txt from pyproject.toml"
@@ -46,17 +54,17 @@ install:
 requirements:
 	# Regenerate the pinned requirements file after updating pyproject.toml
 	ENVX/bin/pip-compile --output-file=requirements.txt pyproject.toml
-
 test:
-	$(PYTHON) -m pytest -v tests/
-	for d in ../cloudmesh-ai-*; do echo "--- \$$d ---"; git -C \$$d status -s; done
+	$(PYTEST) -v tests/
+	for d in ../cloudmesh-ai-*; do echo "--- $$d ---"; git -C $$d status -s; done
 
 test-html:
-	$(PYTHON) -m pytest -v --html=.report.html tests/
+	$(PYTEST) -v --html=.report.html tests/
 	open .report.html
 
 test-cov:
-	pytest --cov=cloudmesh.ai.command.vm --cov-report=term-missing tests/
+	$(PYTEST) --cov=cloudmesh.ai.command.vm --cov-report=term-missing tests/
+61 | 	$(PYTEST) --cov=cloudmesh.ai.command.vm --cov-report=term-missing tests/
 
 setup-test:
 	$(PIP) install pytest pytest-mock pytest-cov pytest-html
@@ -82,6 +90,28 @@ tag:
 
 release: upload tag
 	@echo "Production release and tagging complete."
+
+# -------------------------------------------------------------------
+# Pre-commit handling
+# -------------------------------------------------------------------
+
+# Ensure the `pre-commit` binary is available, installing it into the
+# current Python environment if necessary.
+ensure-precommit:
+	@command -v pre-commit >/dev/null 2>&1 || $(PYTHON) -m pip install pre-commit
+
+# Install the pre‑commit git hook for the repository.
+install-precommit-hook: ensure-precommit
+	@pre-commit install
+
+# Run all pre‑commit hooks against the entire code base. Useful for CI or
+# a manual sanity check before committing.
+run-precommit: install-precommit-hook
+	@pre-commit run --all-files
+
+# Convenience target that ensures pre‑commit is installed, installs the hook,
+# and then runs all checks.
+precommit: run-precommit
 
 # --- DOCUMENTATION ---
 

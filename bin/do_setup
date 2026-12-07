@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+
+# do_setup - Repository environment setup script
+# ---------------------------------------------------------------
+# This script automates the environment configuration that was
+# previously performed by the `.envrc` file. It ensures that:
+#   1. Python 3.15.2 is available (using pyenv if installed).
+#   2. A persistent virtual environment (`.venv`) exists.
+#   3. The virtual environment has an up‑to‑date pip, setuptools, wheel,
+#      and the `pytest` testing framework installed.
+#
+# The script is idempotent – running it multiple times will not create
+# duplicate environments or reinstall packages unnecessarily.
+# ---------------------------------------------------------------
+
+set -euo pipefail
+
+# -----------------------------------------------------------------
+# Helper: Print messages with a consistent prefix.
+# -----------------------------------------------------------------
+log() {
+    echo "[do_setup] $*"
+}
+
+# -----------------------------------------------------------------
+# Determine repository root (the parent directory of this script).
+# -----------------------------------------------------------------
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "${REPO_ROOT}"
+
+# -----------------------------------------------------------------
+# Clean up any stray configuration files that may have been created in the
+# bin directory from a previous run (e.g., a misplaced .venv or .python-version).
+# -----------------------------------------------------------------
+if [ -f "${REPO_ROOT}/bin/.python-version" ]; then
+    log "Removing stray .python-version from bin directory."
+    rm -f "${REPO_ROOT}/bin/.python-version"
+fi
+
+if [ -d "${REPO_ROOT}/bin/.venv" ]; then
+    log "Removing stray .venv from bin directory."
+    rm -rf "${REPO_ROOT}/bin/.venv"
+fi
+
+PYTHON_VERSION="3.15.2"
+
+# -----------------------------------------------------------------
+# Step 1: Ensure the desired Python version is available.
+# -----------------------------------------------------------------
+if command -v pyenv >/dev/null 2>&1; then
+    log "pyenv detected. Checking for Python ${PYTHON_VERSION}..."
+    if ! pyenv versions --bare | grep -xq "${PYTHON_VERSION}"; then
+        log "Python ${PYTHON_VERSION} not installed via pyenv – installing now."
+        pyenv install "${PYTHON_VERSION}"
+    else
+        log "Python ${PYTHON_VERSION} already installed via pyenv."
+    fi
+    # Set local version for this repository
+    pyenv local "${PYTHON_VERSION}"
+    log "pyenv set to Python ${PYTHON_VERSION} for this repository."
+else
+    log "pyenv not available – falling back to system Python."
+    # Verify that the system python meets the required version.
+    if ! python3 - <<'PYEOF'
+import sys
+if sys.version_info < (3, 15, 2):
+    sys.exit(1)
+PYEOF
+    then
+        log "Error: Python ${PYTHON_VERSION} not found and pyenv is not installed."
+        log "Please install pyenv or a compatible Python version."
+        exit 1
+    fi
+    log "System Python version satisfies requirement."
+fi
+
+# -----------------------------------------------------------------
+# Step 2: Create a persistent virtual environment if needed.
+# -----------------------------------------------------------------
+if [ -d ".venv" ]; then
+    log "Found existing .venv – using it."
+else
+    log "Creating new virtual environment in .venv using $(python3 --version)."
+    python3 -m venv .venv
+fi
+
+# -----------------------------------------------------------------
+# Step 3: Activate the virtual environment and install required tools.
+# -----------------------------------------------------------------
+# shellcheck source=/dev/null
+source .venv/bin/activate
+
+log "Upgrading pip, setuptools, wheel..."
+pip install --quiet --upgrade pip setuptools wheel
+
+log "Installing/upgrading pytest..."
+pip install --quiet --upgrade pytest
+
+log "Setup complete. To activate the environment, run: source .venv/bin/activate"
+
+exit 0

@@ -60,9 +60,9 @@ except Exception as e:
 
 # 3. RESERVE A KVM FLAVOR RESOURCE FOR 6 HOURS
 print("Creating resource lease...")
-l = lease.Lease(lease_name, duration=datetime.timedelta(hours=6))
-l.add_flavor_reservation(id=chi.server.get_flavor_id("m1.small"), amount=1)
-l.submit(idempotent=True)
+_lease = lease.Lease(lease_name, duration=datetime.timedelta(hours=6))
+_lease.add_flavor_reservation(id=chi.server.get_flavor_id("m1.small"), amount=1)
+_lease.submit(idempotent=True)
 
 # 4. LAUNCH THE VIRTUAL MACHINE INSTANCE
 print("Launching server instance...")
@@ -71,7 +71,7 @@ image_name = "CC-Ubuntu24.04"
 s = server.Server(
     name=server_name,
     image_name=image_name,
-    flavor_name=l.get_reserved_flavors()[0].name,
+    flavor_name=_lease.get_reserved_flavors()[0].name,
     key_name=key.key_name,
 )
 s.submit(idempotent=True, show="text")
@@ -94,9 +94,7 @@ for i in range(10):
         else:
             raise
 else:
-    raise chi.exception.ResourceError(
-        "Timed out waiting for network ports to route Floating IP"
-    )
+    raise chi.exception.ResourceError("Timed out waiting for network ports to route Floating IP")
 
 s.refresh()
 
@@ -106,9 +104,7 @@ sg_list = network.list_security_groups(name_filter="allow-ssh")
 if sg_list:
     sg = sg_list[0]
 else:
-    sg = network.SecurityGroup(
-        {"name": "allow-ssh", "description": "Enable SSH traffic on TCP port 22"}
-    )
+    sg = network.SecurityGroup({"name": "allow-ssh", "description": "Enable SSH traffic on TCP port 22"})
     sg.add_rule("ingress", "tcp", 22)
     sg.submit()
 

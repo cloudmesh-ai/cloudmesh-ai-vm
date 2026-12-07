@@ -188,8 +188,9 @@ Full documentation is available in the `/docs` folder or hosted via GitHub Pages
 - [Installation Guide](docs/installation.md)
 - [Configuration Guide](docs/configuration.md)
 - [CLI Reference](docs/cli.md)
-- [Architecture Overview](docs/architecture.md)
-- [Console Command](docs/console.md)  <!-- New documentation page for `cmx vm console` -->
+ - [Architecture Overview](docs/architecture.md)
+ - [Console Command](docs/console.md)  <!-- New documentation page for `cmx vm console` -->
+ - [Chameleon Command](docs/chameleon.md)  <!-- New documentation page for `cmx chameleon` commands -->
 
 ## Testing
 
@@ -233,8 +234,10 @@ git clone git@github.com:cloudmesh/cloudmesh-ai-vm-results.git ..
 ```
 
 **Storage Path:**
-Results are saved as `.txt` and `.json` files in the following structure:
+Results are saved as `.txt` files in the directory:
 `../cloudmesh-ai-vm-results/<username>/smoke/`
+and as `.json` files in a dedicated sub‑directory:
+`../cloudmesh-ai-vm-results/<username>/smoke/json/`
 
 The `username` is retrieved from your `~/.config/cloudmesh/clouds.yaml` configuration file.
 

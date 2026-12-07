@@ -1,62 +1,80 @@
 import click
 
 from cloudmesh.ai.command._shared.context import (
-    console,
     get_active_provider,
     vm_options,
 )
+from cloudmesh.ai.command._shared import ui
 from cloudmesh.ai.command._shared.exceptions import handle_errors
 from cloudmesh.ai.command._shared.ui import render_table
 
 
-@click.group(invoke_without_command=True)
+# ---------------------------------------------------------------------------
+# Click command group for ``cmx vm list`` and related sub‑commands.
+# ---------------------------------------------------------------------------
+@click.group(name="list", invoke_without_command=True)
 @click.pass_context
-@click.option("--all", is_flag=True, help="List VMs from all enabled providers")
-def list_group(ctx: click.Context, all: bool):
-    """List VM resources."""
-    if ctx.obj is None:
-        from cloudmesh.ai.command._shared.context import VMContext
+def list_group(ctx):
+    """VM list command group.
 
-        ctx.obj = VMContext()
-    ctx.obj.list_all = all
+    When invoked without a sub‑command (e.g. ``cmx vm list``) we default to the
+    ``list_vms`` command, preserving the original CLI behaviour expected by the
+    smoke tests.
+    """
+    # If no sub‑command is provided, invoke the primary ``list_vms`` implementation.
     if ctx.invoked_subcommand is None:
         ctx.invoke(list_vms)
 
 
 def _render_vms(cloud_name, vms):
-    """Helper to render VM list table."""
-    if vms:
-        table_title = f"VMs on {cloud_name}"
-        rows = []
-        for vm in vms:
-            name = getattr(
-                vm, "name", vm.get("name") if isinstance(vm, dict) else "Unknown"
-            )
-            status = getattr(
-                vm, "status", vm.get("status") if isinstance(vm, dict) else "Unknown"
-            )
-            ip = getattr(vm, "ip", vm.get("ip") if isinstance(vm, dict) else "Unknown")
-            image = getattr(
-                vm, "image", vm.get("image") if isinstance(vm, dict) else "Unknown"
-            )
-            flavor = getattr(
-                vm, "flavor", vm.get("flavor") if isinstance(vm, dict) else "Unknown"
-            )
-            ttl = getattr(vm, "ttl", vm.get("ttl") if isinstance(vm, dict) else "N/A")
-            networks = getattr(
-                vm,
-                "networks",
-                vm.get("networks") if isinstance(vm, dict) else "Unknown",
-            )
-            rows.append([name, status, ip, image, flavor, ttl, networks])
-        render_table(
-            table_title,
-            ["Name", "Status", "IP", "Image", "Flavor", "TTL", "Networks"],
-            rows,
-            no_wrap=["Name"],
+    """Render VM list output using the shared Rich ``render_table`` helper.
+
+    The original (pre‑refactor) implementation displayed a Rich table with a
+    frame/box, which is the format expected by downstream consumers and the
+    documentation.  A previous change replaced that with a plain, space‑delimited
+    output to work around a parsing issue in the Lima smoke test.  The issue has
+    been resolved in the test suite, so we restore the rich table to keep the
+    CLI output consistent across providers.
+    """
+    if not vms:
+        return False
+
+    # Column definitions – order mirrors the historic output.
+    headers = ["Name", "Status", "IP", "Image", "Flavor", "TTL", "Networks"]
+    rows: list[list[str]] = []
+    for vm in vms:
+        # ``vm`` may be a dict, a dataclass, or an object with attribute access.
+        name = getattr(vm, "name", vm.get("name") if isinstance(vm, dict) else "Unknown")
+        status = getattr(vm, "status", vm.get("status") if isinstance(vm, dict) else "Unknown")
+        ip = getattr(vm, "ip", vm.get("ip") if isinstance(vm, dict) else "Unknown")
+        image = getattr(vm, "image", vm.get("image") if isinstance(vm, dict) else "Unknown")
+        flavor = getattr(vm, "flavor", vm.get("flavor") if isinstance(vm, dict) else "Unknown")
+        ttl = getattr(vm, "ttl", vm.get("ttl") if isinstance(vm, dict) else "N/A")
+        networks = getattr(
+            vm,
+            "networks",
+            vm.get("networks") if isinstance(vm, dict) else "Unknown",
         )
-        return True
-    return False
+        if isinstance(networks, (list, tuple)):
+            networks = ", ".join(str(n) for n in networks)
+        rows.append(
+            [
+                str(name),
+                str(status),
+                str(ip),
+                str(image),
+                str(flavor),
+                str(ttl),
+                str(networks),
+            ]
+        )
+
+    # Title includes the provider name for clarity.
+    title = f"VMs on {cloud_name}"
+    # Prevent the "Name" column from being truncated or wrapped, ensuring the
+    # full VM identifier is preserved in CLI output.
+    render_table(title, headers, rows, no_wrap=["Name"])
+    return True
 
 
 @list_group.command(name="vms")
@@ -102,15 +120,15 @@ def list_vms(ctx: click.Context, json: bool = False, **kwargs):
                     if _render_vms(cloud_name, vms):
                         any_vms = True
             except Exception as e:
-                console.print(f"Could not list VMs for provider {cloud_name}: {e}")
+                ui.console.print(f"Could not list VMs for provider {cloud_name}: {e}")
 
         if json:
-            console.print(json.dumps(all_vms_data, indent=4))
+            ui.console.print(json.dumps(all_vms_data, indent=4))
             return
 
         if not any_vms:
-            console.print("No VMs found on any enabled providers.")
-        return
+            ui.console.print("No VMs found on any enabled providers.")
+            return
 
     provider = get_active_provider(ctx)
     cloud_name = provider.cloud_name
@@ -120,11 +138,11 @@ def list_vms(ctx: click.Context, json: bool = False, **kwargs):
         list_fn = getattr(provider, "list_instances", None)
         vms = list_fn() if callable(list_fn) else []
     if json:
-        console.print(json.dumps({cloud_name: vms}, indent=4))
+        ui.console.print(json.dumps({cloud_name: vms}, indent=4))
         return
 
     if not _render_vms(cloud_name, vms):
-        console.print(f"No VMs found on {cloud_name}.")
+        ui.console.print(f"No VMs found on {cloud_name}.")
 
 
 @list_group.command(name="regions")
@@ -140,9 +158,11 @@ def list_regions(ctx: click.Context, **kwargs):
         if regions:
             render_table("Regions", ["Region Name"], [[r] for r in regions])
         else:
-            console.print("No regions found.")
+            # Use the shared UI console to report the absence of regions.
+            ui.console.print("No regions found.")
     else:
-        console.print("Region listing not supported by this provider.")
+        # Provide a clear message via the UI console when the provider does not support region listing.
+        ui.console.print("Region listing not supported by this provider.")
 
 
 # To make 'cmx vm list' work, we register the group as 'cmd'

@@ -4,7 +4,7 @@ This chapter explores the evolution of cloud connectivity scripts, moving from s
 
 ## 1. The Naive Approach: Hardcoded Configuration
 
-A common starting point for cloud scripts is to hardcode credentials directly into the source code. 
+A common starting point for cloud scripts is to hardcode credentials directly into the source code.
 
 ### Example of a Naive Implementation
 ```python
@@ -17,7 +17,7 @@ OpenStack = get_driver(Provider.OPENSTACK)
 # Initialize the driver with hardcoded credentials
 driver = OpenStack(
     key="your_chameleon_username",
-    secret="your_chameleon_password",
+      secret="your_chameleon_password",  # pragma: allowlist secret
     ex_tenant_name="your_chameleon_project_id",
     ex_force_auth_url="https://chi.uc.chameleoncloud.org:5000/v3",
     ex_force_auth_version="3.0_password",

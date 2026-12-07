@@ -1,15 +1,9 @@
 import os
 import sys
 import uuid
-from pathlib import Path
 from pprint import pprint
 
 import yaml
-
-# Add the project root to sys.path so 'src' and 'cloudmesh' can be imported
-project_root = Path(__file__).resolve().parents[2]
-if str(project_root) not in sys.path:
-    sys.path.insert(0, str(project_root))
 
 from cloudmesh.ai.common.dotdict import DotDict
 from cloudmesh.ai.common.util import path_expand
@@ -61,9 +55,9 @@ def test_chameleon_provider():
     if "error" in account_info:
         print(f"Warning: get_account_info returned an error: {account_info['error']}")
     else:
-        assert "site" in account_info or "project_name" in account_info, (
-            "Account info should contain site or project_name"
-        )
+        assert (
+            "site" in account_info or "project_name" in account_info
+        ), "Account info should contain site or project_name"
 
     print("Testing get_images()...")
     images = provider.get_images()
@@ -73,9 +67,7 @@ def test_chameleon_provider():
     print("Testing get_flavors()...")
     flavors = provider.get_flavors()
     print(f"Flavors found: {len(flavors)}")
-    assert isinstance(flavors, list) and len(flavors) > 0, (
-        "get_flavors should return a non-empty list"
-    )
+    assert isinstance(flavors, list) and len(flavors) > 0, "get_flavors should return a non-empty list"
 
     print("Testing get_keys()...")
     keys = provider.get_keys()
@@ -110,9 +102,7 @@ def test_chameleon_provider():
 
     # Verify key is gone
     current_keys = [k["name"] for k in provider.get_keys()]
-    assert temp_key_name not in current_keys, (
-        f"Key {temp_key_name} still exists after deletion"
-    )
+    assert temp_key_name not in current_keys, f"Key {temp_key_name} still exists after deletion"
 
     # Security Group Management
     print("Testing create_security_group/delete_security_group...")
@@ -159,15 +149,15 @@ def test_chameleon_provider():
         vm_info = provider.info(started_vm)
         pprint(vm_info)
         assert vm_info.get("Name") == started_vm, "VM info name mismatch"
-        assert vm_info.get("State") in ["ACTIVE", "BUILD", "VERIFYING"], (
-            f"Unexpected VM state: {vm_info.get('State')}"
-        )
+        assert vm_info.get("State") in [
+            "ACTIVE",
+            "BUILD",
+            "VERIFYING",
+        ], f"Unexpected VM state: {vm_info.get('State')}"
 
         print("Testing list()...")
         vms = provider.list()
-        assert any(vm.get("name") == started_vm for vm in vms), (
-            "VM not found in provider.list()"
-        )
+        assert any(vm.get("name") == started_vm for vm in vms), "VM not found in provider.list()"
 
         print("Testing assign_floating_ip()...")
         fip = provider.assign_floating_ip(started_vm)

@@ -43,6 +43,7 @@ dependencies = [
     # Pin known vulnerable transitive dependencies to fixed versions (exact versions so Dependabot can resolve correctly)
     "certifi==2026.10.23",
     "opentelemetry-api==1.45.2",
+    "filelock>=4.3.0",
 ]
 
 [project.scripts]
@@ -68,10 +69,11 @@ pythonpath = ["src"]
 markers = [
     "compliance: mark test as a compliance test",
 ]
+# Add default pytest options to increase verbosity and show stdout/stderr
+addopts = "-vv -s -ra"
 
 [tool.ruff]
 # Use the lint section to avoid deprecation warnings
 [tool.ruff.lint]
 # Ignore N999 (Invalid module name), BLE001 (blind exception) and S110 (try-except-pass) specifically for tests
 per-file-ignores = { "tests/**/*" = ["N999", "BLE001", "S110"] }
-

@@ -15,9 +15,7 @@ def run_command(cmd: list[str]) -> str | None:
         return None
 
 
-def verify_step(
-    step_name: str, cmd: list[str], validation_fn: Callable[[str | None], bool]
-) -> bool:
+def verify_step(step_name: str, cmd: list[str], validation_fn: Callable[[str | None], bool]) -> bool:
     """Generic wrapper to run a command and validate its output."""
     print(f"\nChecking '{' '.join(cmd)}'...")
     output = run_command(cmd)
@@ -121,7 +119,11 @@ def main():
             "list",
             lambda n: (
                 ["cmc", "vm", "list"],
-                lambda out: n in out and (hostname in out),
+                # Verify that the listed output contains the VM name. The original
+                # code attempted to also check for a variable `hostname` that was
+                # never defined, causing an F821 lint error. For now we drop that
+                # check while keeping the essential validation.
+                lambda out: n in out,
             ),
             vm_name,
         ),
