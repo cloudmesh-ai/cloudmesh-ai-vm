@@ -1,6 +1,7 @@
 """Regression tests for VM SSH command failure handling (issue #103)."""
 
 import subprocess
+import pytest
 from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
@@ -29,32 +30,21 @@ def test_ssh_nonzero_exit_code_reports_failure():
         ),
         patch(
             "cloudmesh.ai.command.vm.ssh.subprocess.run",
-            return_value=subprocess.CompletedProcess(
-                args=["ssh"], returncode=255
-            ),
+            return_value=subprocess.CompletedProcess(args=["ssh"], returncode=255),
         ) as mock_run,
     ):
         result = CliRunner().invoke(cmx, ["vm", "ssh", "test-vm"])
 
     mock_run.assert_called_once()
-    assert result.exit_code != 0, (
-        "SSH returned exit code 255, but the CLI reported success."
-    )
+    assert result.exit_code != 0, "SSH returned exit code 255, but the CLI reported success."
     assert "SSH connection failed" in result.output
-
-
-import pytest
 
 
 @pytest.mark.parametrize(
     "failure",
     [
-        subprocess.CalledProcessError(
-            255, ["ssh", "-i", "/private/secret-key"]
-        ),
-        subprocess.TimeoutExpired(
-            ["ssh", "-i", "/private/secret-key"], timeout=30
-        ),
+        subprocess.CalledProcessError(255, ["ssh", "-i", "/private/secret-key"]),
+        subprocess.TimeoutExpired(["ssh", "-i", "/private/secret-key"], timeout=30),
         RuntimeError("SSH failed using /private/secret-key"),
     ],
     ids=["called-process-error", "timeout", "generic-exception"],
