@@ -39,40 +39,111 @@ def provider(request):
 
 
 @pytest.fixture
-def cli_cfg(tmp_path_factory, provider):
-    """Create a temporary ``clouds.yaml`` for the given ``provider``.
+def cli_cfg(provider):
+    """Use the *real* ``clouds.yaml`` configuration for the test suite.
 
-    The fixture now merges the real user configuration (``~/.config/cloudmesh/clouds.yaml``)
-    into the minimal provider defaults. This ensures that the smoke tests exercise
-    the actual image, flavor, key‑path, and username values that a user would have in
-    their environment, rather than the hard‑coded placeholders defined in
-    ``PROVIDER_DEFAULTS``.
+    Historically the CLI smoke‑tests created a temporary ``clouds.yaml`` file per
+    provider.  The user has requested to stop using a temporary file so that the
+    configuration persists across test runs.  This fixture therefore operates on
+    the actual user configuration located at ``~/.config/cloudmesh/clouds.yaml``.
 
-    The function also removes any internal ``has_*`` flags before writing the yaml
-    file. The session scope ensures the temporary config persists across all phase
-    tests for a particular provider.
+    The function makes sure the file contains the minimal keys required by the
+    tests:
+
+    * ``default_cloud`` is forced to the provider under test – this mirrors the
+      behaviour of the original temporary‑file fixture which always set the
+      default to the exercised provider.
+    * Provider‑specific defaults from ``PROVIDER_DEFAULTS`` are merged with any
+      existing user configuration for that provider.
+    * A ``username`` entry is guaranteed to exist (fallback to ``smoke_test_user``).
+
+    The fixture returns the absolute path to the (now‑real) ``clouds.yaml`` file.
+    All subsequent ``run_cli`` calls will temporarily replace the global
+    ``StateManager`` with a manager pointing at this same file, preserving the
+    expected semantics of the original test suite.
     """
-    # Start with the minimal defaults for the provider.
-    cfg = PROVIDER_DEFAULTS[provider].copy()
 
-    # Load the real Cloudmesh configuration if it exists. Errors (missing file or
-    # malformed YAML) are ignored – we simply fall back to the defaults.
+    # Resolve the real configuration file location.
     config_path = os.path.expanduser("~/.config/cloudmesh/clouds.yaml")
+
+    # Load the existing configuration or start with an empty dict.
     try:
         with open(config_path, "r", encoding="utf-8") as f:
-            actual_config = yaml.safe_load(f) or {}
-    except (FileNotFoundError, yaml.YAMLError):
-        actual_config = {}
+            cfg = yaml.safe_load(f) or {}
+    except FileNotFoundError:
+        cfg = {}
+    except yaml.YAMLError:
+        cfg = {}
 
-    # Merge provider‑specific overrides from the user's config.
-    cfg.update(actual_config.get("clouds", {}).get(provider, {}))
-    # Ensure a username key exists; fall back to a generic placeholder if not set.
-    cfg.setdefault("username", actual_config.get("username", "smoke_test_user"))
+    # Ensure required top‑level structures exist.
+    cfg.setdefault("clouds", {})
+    cfg.setdefault("username", "smoke_test_user")
 
-    # Remove the internal ``has_*`` flags – they are not part of the Cloudmesh config.
-    yaml_cfg = {k: v for k, v in cfg.items() if not k.startswith("has_")}
-    temp_dir = tmp_path_factory.mktemp(f"cli2_{provider}")
-    return setup_cli_config(temp_dir, provider, yaml_cfg)
+    # Force the default cloud to the provider being exercised.
+    cfg["default_cloud"] = provider
+
+    # Populate ``cli2_reuse_vm`` with a known, existing VM if one is recorded in the
+    # ``last_vm`` mapping for the active provider. For local providers like ``multipass``
+    # the VM referenced in ``last_vm`` may have been deleted manually, causing the
+    # subsequent key‑management test to fail when it attempts to ``multipass exec``
+    # into a non‑existent instance. To make the test suite robust we verify that the
+    # candidate actually exists; if it does not we fall back to the first running VM
+    # reported by the provider's own ``list`` command.
+    import subprocess, json
+
+    reuse_candidate = cfg.get("last_vm", {}).get(provider)
+    valid_candidate = False
+    if reuse_candidate:
+        if provider == "multipass":
+            try:
+                out = subprocess.check_output(["multipass", "list", "--format", "json"], text=True)
+                data = json.loads(out)
+                existing_names = {vm.get("name") for vm in data.get("list", []) if vm.get("state") == "Running"}
+                valid_candidate = reuse_candidate in existing_names
+            except Exception:
+                valid_candidate = False
+        else:
+            # For non‑local providers we assume the recorded name is still valid.
+            valid_candidate = True
+    if valid_candidate:
+        cfg["cli2_reuse_vm"] = reuse_candidate
+    else:
+        # No valid reuse VM – try to discover any running VM for this provider.
+        discovered = None
+        if provider == "multipass":
+            try:
+                out = subprocess.check_output(["multipass", "list", "--format", "json"], text=True)
+                data = json.loads(out)
+                for vm in data.get("list", []):
+                    if vm.get("state") == "Running":
+                        discovered = vm.get("name")
+                        break
+            except Exception:
+                discovered = None
+        # Additional provider‑specific discovery could be added here.
+        if discovered:
+            cfg["cli2_reuse_vm"] = discovered
+        else:
+            cfg.pop("cli2_reuse_vm", None)
+
+    # Merge provider defaults.
+    defaults = PROVIDER_DEFAULTS[provider].copy()
+    # Remove any internal ``has_*`` flags if present.
+    defaults = {k: v for k, v in defaults.items() if not k.startswith("has_")}
+    # Existing user overrides for this provider (if any).
+    existing_provider_cfg = cfg["clouds"].get(provider, {})
+    # Our merge order: start with defaults, then overlay user‑provided values.
+    merged = defaults
+    merged.update(existing_provider_cfg)
+    cfg["clouds"][provider] = merged
+
+    # Persist the updated configuration back to disk.
+    with open(config_path, "w", encoding="utf-8") as f:
+        yaml.safe_dump(cfg, f)
+
+    # Return the absolute path – this matches the signature expected by the test
+    # helpers (run_cli, etc.).
+    return config_path
 
 
 @pytest.fixture

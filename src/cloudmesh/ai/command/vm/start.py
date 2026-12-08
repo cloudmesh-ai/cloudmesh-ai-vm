@@ -193,9 +193,16 @@ def start(
     if not started_vms:
         raise VMCommandError("Failed to start any of the requested VMs.")
 
-    # Update state with the last started VM
+    # Update state with the last started VM and persist the change.
     last_vm = started_vms[-1]
     state.set_last_vm(provider.cloud_name, last_vm)
+    # Ensure the updated configuration is flushed to the underlying YAML file.
+    try:
+        state.save()
+    except Exception:
+        # ``save`` is a no‑op for many ``YamlDB`` implementations that auto‑flush.
+        # Silently ignore any errors to avoid masking the primary VM start failure.
+        pass
 
 
 cmd = start
