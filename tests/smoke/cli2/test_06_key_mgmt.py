@@ -23,27 +23,12 @@ def test_key_upload_and_delete(provider, provider_info, cli_cfg, runner):
     if not provider_info.get("has_key", False):
         pytest.skip(f"{provider} does not support key management")
 
-    # Retrieve the VM name created in the previous phase. If none exists, start a
-    # fresh VM for this test. This makes the test self‑contained when run in
-    # isolation (e.g., ``pytest tests/smoke/cli2/test_05_key_mgmt.py``).
+    # Retrieve the VM name created in the previous phase. If it is missing we skip
+    # the test, as the key‑management phase requires a running VM that should have
+    # been provisioned by the ``test_04_start`` phase.
     vm_name = shared_state.state.get("vm_name")
     if not vm_name:
-        import re
-
-        with cli_step("Start VM for key management", timer_name="start_vm") as step:
-            result = run_cli(cli_cfg, runner, "start")
-            step.debug("start output:", result)
-        if result.exit_code != 0:
-            pytest.skip(f"{provider} start failed or is unavailable: {result.output}")
-        # Extract the VM name from the CLI output.
-        m = re.search(r"Successfully started VM ([\\w-]+)", result.output)
-        if m:
-            vm_name = m.group(1)
-        else:
-            # Fallback: use the last word of the output as a heuristic.
-            vm_name = result.output.strip().split()[-1]
-        # Record the name for potential reuse by subsequent tests.
-        shared_state.state["vm_name"] = vm_name
+        pytest.skip("VM not started; key‑management phase requires a running VM")
 
     key_name = f"{vm_name}-key"
 
