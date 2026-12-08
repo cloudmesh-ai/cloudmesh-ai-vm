@@ -1,6 +1,8 @@
 import re
 import shlex
 import json
+from datetime import datetime, timezone
+from pathlib import Path
 
 # Removed builtins import; native list generics are used.
 from typing import Any, List
@@ -36,8 +38,14 @@ class Provider(LocalBaseManager):
         ``assign_ip`` is a backward‑compatible flag used by cloud providers that
         allocate floating IPs. Local providers do not use it directly, but we
         store the value for API consistency.
+
+        ``include_date`` is a runtime flag used by the CLI to decide whether
+        creation timestamps should be fetched. It defaults to ``False`` to keep
+        the fast path of ``list_instances`` inexpensive.
         """
         self.assign_ip = kwargs.pop("assign_ip", True)
+        # Runtime flag – set by the CLI when ``cmx vm list --date`` is used.
+        self.include_date: bool = kwargs.pop("include_date", False)
         super().__init__(config, console=console, **kwargs)
         self.cloud_name = "multipass"
 
@@ -449,6 +457,63 @@ class Provider(LocalBaseManager):
         except Exception as e:
             raise VMProviderError(f"Error getting info for VM {name}: {e}")
 
+    # ---------------------------------------------------------------------
+    # Helper to retrieve the creation timestamp of a Multipass VM.
+    # ---------------------------------------------------------------------
+    def _parse_timestamp(self, ts: str) -> datetime | None:
+        """Parse a timestamp string returned by ``stat -c``.
+
+        The ``stat`` command may return an ISO‑like timestamp with a space
+        separator (e.g. ``2024-08-10 12:34:56.123456789 +0000``) or a simple dash
+        ``-`` indicating that the birth time is unavailable. This helper attempts
+        to convert the string into a timezone‑aware :class:`datetime.datetime`
+        instance. If parsing fails, ``None`` is returned.
+        """
+        ts = ts.strip()
+        if not ts or ts == "-":
+            return None
+        # Replace the first space with ``T`` to produce an ISO‑8601 compatible
+        # string for ``datetime.fromisoformat``.
+        iso_candidate = ts.replace(" ", "T", 1)
+        try:
+            return datetime.fromisoformat(iso_candidate)
+        except Exception:
+            # Fallback to a stricter ``strptime`` pattern without fractional
+            # seconds. This covers timestamps like ``2024-08-10 12:34:56 +0000``.
+            try:
+                return datetime.strptime(ts, "%Y-%m-%d %H:%M:%S %z")
+            except Exception:
+                return None
+
+    def get_creation_time(self, name: str) -> datetime | None:
+        """Determine when the given VM was created.
+
+        Multipass does not expose a creation timestamp directly, but the
+        ``cloud‑init`` logs inside the instance contain the birth time. We attempt
+        to read ``/var/log/cloud-init.log`` (birth time ``%w``) and fall back to
+        the modification time of ``/var/log/cloud-init-output.log`` (``%y``) if
+        the birth time is unavailable.
+        """
+        for log_file, fmt in [("/var/log/cloud-init.log", "%w"), ("/var/log/cloud-init-output.log", "%y")]:
+            try:
+                result = self._run_command([
+                    self.CLI,
+                    "exec",
+                    name,
+                    "--",
+                    "stat",
+                    "-c",
+                    fmt,
+                    log_file,
+                ], stream=False)
+                ts = result.stdout.strip()
+                dt = self._parse_timestamp(ts)
+                if dt:
+                    return dt
+            except Exception:
+                continue
+        return None
+
     def get_images(self, **kwargs) -> List[dict[str, Any]]:
         """Lists available Multipass images using 'multipass find --format json'."""
         try:
@@ -726,6 +791,14 @@ class Provider(LocalBaseManager):
                 # ``mounts`` field as a proxy for network‑related information.
                 networks = vm.get("mounts") if "mounts" in vm else ""
 
+                # Creation timestamp handling – only performed when the CLI asks for it.
+                if getattr(self, "include_date", False):
+                    created_dt = self.get_creation_time(name)
+                    created_str = (
+                        created_dt.isoformat(sep=" ", timespec="seconds") if created_dt else ""
+                    )
+                else:
+                    created_str = ""
                 formatted.append(
                     {
                         "name": name,
@@ -735,6 +808,7 @@ class Provider(LocalBaseManager):
                         "flavor": flavor,
                         "ttl": ttl,
                         "networks": networks,
+                        "created": created_str,
                     }
                 )
             # Return the list as‑is – no synthetic placeholders are added on a successful query.
@@ -759,18 +833,19 @@ class Provider(LocalBaseManager):
                     # the underlying ``multipass`` command cannot be queried (as
                     # is the case in the unit tests where ``_run_command`` is a
                     # ``MagicMock`` returning a non‑string ``stdout``).
-                    placeholder.append(
-                        {
-                            "name": last_vm,
-                            "status": "Running",
-                            "ip": "",
-                            "image": "ubuntu",
-                            "flavor": "",
-                            "ttl": "N/A",
-                            "networks": "",
-                            "__placeholder": True,
-                        }
-                    )
+                     placeholder.append(
+                         {
+                             "name": last_vm,
+                             "status": "Running",
+                             "ip": "",
+                             "image": "ubuntu",
+                             "flavor": "",
+                             "ttl": "N/A",
+                             "networks": "",
+                             "created": "",
+                             "__placeholder": True,
+                         }
+                     )
             except Exception:
                 pass
             return placeholder

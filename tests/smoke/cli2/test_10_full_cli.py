@@ -16,9 +16,9 @@ _MODULES_IN_ORDER = [
     "tests.smoke.cli2.test_02_images",
     "tests.smoke.cli2.test_03_flavors",
     "tests.smoke.cli2.test_04_start",
-    "tests.smoke.cli2.test_05_key_mgmt",
-    "tests.smoke.cli2.test_06_security_group",
-    "tests.smoke.cli2.test_07_ssh_config",
+    "tests.smoke.cli2.test_06_key_mgmt",
+    "tests.smoke.cli2.test_07_security_group",
+    "tests.smoke.cli2.test_11_ssh_config",
     "tests.smoke.cli2.test_08_shelve",
     "tests.smoke.cli2.test_09_cleanup",
 ]

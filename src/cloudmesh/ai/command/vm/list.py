@@ -18,8 +18,15 @@ from cloudmesh.ai.command._shared.context import state
 # Click command group for ``cmx vm list`` and related sub‑commands.
 # ---------------------------------------------------------------------------
 @click.group(name="list", invoke_without_command=True)
+@click.option(
+    "--date",
+    "--data",
+    "as_date",
+    is_flag=True,
+    help="Include creation timestamp and age columns (may be slower)",
+)
 @click.pass_context
-def list_group(ctx):
+def list_group(ctx, as_date: bool = False):
     """VM list command group.
 
     When invoked without a sub‑command (e.g. ``cmx vm list``) we default to the
@@ -28,25 +35,53 @@ def list_group(ctx):
     """
     # If no sub‑command is provided, invoke the primary ``list_vms`` implementation.
     if ctx.invoked_subcommand is None:
-        ctx.invoke(list_vms)
+        ctx.invoke(list_vms, as_date=as_date)
 
 
-def _render_vms(cloud_name, vms):
+def _render_vms(cloud_name, vms, include_date: bool = False):
     """Render VM list output using the shared Rich ``render_table`` helper.
 
     The original (pre‑refactor) implementation displayed a Rich table with a
     frame/box, which is the format expected by downstream consumers and the
-    documentation.  A previous change replaced that with a plain, space‑delimited
-    output to work around a parsing issue in the Lima smoke test.  The issue has
-    been resolved in the test suite, so we restore the rich table to keep the
-    CLI output consistent across providers.
+    documentation.  We've now extended the table with two new columns:
+
+    * ``Created`` – the absolute timestamp when the VM was created (ISO‑8601).
+    * ``Age`` – a human‑readable duration representing the time elapsed since
+      creation (e.g. ``2d 3h 15m``).
+
+    Providers that do not supply a ``created`` field will simply display empty
+    values for these columns.
     """
     if not vms:
         return False
 
+    from datetime import datetime, timezone
+
+    def _humanize_delta(delta):
+        """Return a compact human‑readable string for a ``datetime.timedelta``.
+
+        Example: ``2d 4h 5m``. Zero values are omitted for brevity.
+        """
+        total_seconds = int(delta.total_seconds())
+        days, rem = divmod(total_seconds, 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes, seconds = divmod(rem, 60)
+        parts = []
+        if days:
+            parts.append(f"{days}d")
+        if hours:
+            parts.append(f"{hours}h")
+        if minutes:
+            parts.append(f"{minutes}m")
+        if not parts:
+            parts.append(f"{seconds}s")
+        return " ".join(parts)
+
     # Column definitions – prepend a marker column for the last VM.
     last_vm_name = state.get_last_vm(cloud_name)
     headers = ["", "Name", "Status", "IP", "Image", "Flavor", "TTL", "Networks"]
+    if include_date:
+        headers.extend(["Created", "Age"])
     rows: list[list[str]] = []
     for vm in vms:
         name = getattr(vm, "name", vm.get("name") if isinstance(vm, dict) else "Unknown")
@@ -62,19 +97,39 @@ def _render_vms(cloud_name, vms):
         )
         if isinstance(networks, (list, tuple)):
             networks = ", ".join(str(n) for n in networks)
+
+        # Creation timestamp handling – only when the ``--date`` flag is used.
+        if include_date:
+            created_raw = getattr(vm, "created", vm.get("created") if isinstance(vm, dict) else None)
+            if isinstance(created_raw, datetime):
+                created_dt = created_raw
+            elif isinstance(created_raw, str):
+                try:
+                    created_dt = datetime.fromisoformat(created_raw)
+                except Exception:
+                    created_dt = None
+            else:
+                created_dt = None
+            created_str = created_dt.isoformat(sep=" ", timespec="seconds") if created_dt else ""
+            age_str = _humanize_delta(datetime.now(timezone.utc) - created_dt) if created_dt else ""
+        else:
+            created_str = ""
+            age_str = ""
+
         marker = "*" if name == last_vm_name else ""
-        rows.append(
-            [
-                marker,
-                str(name),
-                str(status),
-                str(ip),
-                str(image),
-                str(flavor),
-                str(ttl),
-                str(networks),
-            ]
-        )
+        row = [
+            marker,
+            str(name),
+            str(status),
+            str(ip),
+            str(image),
+            str(flavor),
+            str(ttl),
+            str(networks),
+        ]
+        if include_date:
+            row.extend([str(created_str), str(age_str)])
+        rows.append(row)
 
     # Title includes the provider name for clarity.
     title = f"VMs on {cloud_name}"
@@ -93,9 +148,22 @@ def _render_vms(cloud_name, vms):
     is_flag=True,
     help="Output in YAML format (default is formatted table)",
 )
+@click.option(
+    "--date",
+    "--data",
+    "as_date",
+    is_flag=True,
+    help="Include creation timestamp and age columns (may be slower)",
+)
 @vm_options
 @handle_errors
-def list_vms(ctx: click.Context, as_json: bool = False, as_yaml: bool = False, **kwargs):
+def list_vms(
+    ctx: click.Context,
+    as_json: bool = False,
+    as_yaml: bool = False,
+    as_date: bool = False,
+    **kwargs,
+):
     """List VMs."""
     all_flag = getattr(ctx.obj, "list_all", False)
     if all_flag:
@@ -119,21 +187,24 @@ def list_vms(ctx: click.Context, as_json: bool = False, as_yaml: bool = False, *
             if not is_enabled:
                 continue
 
-            try:
-                provider = get_provider(cloud_name)
-                # Prefer the legacy ``list`` method for compatibility with mocks.
-                if hasattr(provider, "list") and callable(provider.list):
-                    vms = provider.list()
-                else:
-                    list_fn = getattr(provider, "list_instances", None)
-                    vms = list_fn() if callable(list_fn) else []
-                if vms:
-                    if as_json:
-                        all_vms_data[cloud_name] = vms
-                    if _render_vms(cloud_name, vms):
-                        any_vms = True
-            except Exception as e:
-                ui.console.print(f"Could not list VMs for provider {cloud_name}: {e}")
+                try:
+                    provider = get_provider(cloud_name)
+                    # Enable optional date handling on the provider if requested.
+                    if hasattr(provider, "include_date"):
+                        provider.include_date = as_date
+                    # Prefer the legacy ``list`` method for compatibility with mocks.
+                    if hasattr(provider, "list") and callable(provider.list):
+                        vms = provider.list()
+                    else:
+                        list_fn = getattr(provider, "list_instances", None)
+                        vms = list_fn() if callable(list_fn) else []
+                    if vms:
+                        if as_json:
+                            all_vms_data[cloud_name] = vms
+                        if _render_vms(cloud_name, vms, include_date=as_date):
+                            any_vms = True
+                except Exception as e:
+                    ui.console.print(f"Could not list VMs for provider {cloud_name}: {e}")
 
         if as_json:
             ui.console.print(json.dumps(all_vms_data, indent=4))
@@ -149,6 +220,9 @@ def list_vms(ctx: click.Context, as_json: bool = False, as_yaml: bool = False, *
 
     provider = get_active_provider(ctx)
     cloud_name = provider.cloud_name
+    # Propagate the ``--date`` flag to the provider if it supports it.
+    if hasattr(provider, "include_date"):
+        provider.include_date = as_date
     if hasattr(provider, "list") and callable(provider.list):
         vms = provider.list()
     else:
@@ -162,7 +236,7 @@ def list_vms(ctx: click.Context, as_json: bool = False, as_yaml: bool = False, *
         ui.console.print(yaml_str)
         return
 
-    if not _render_vms(cloud_name, vms):
+    if not _render_vms(cloud_name, vms, include_date=as_date):
         ui.console.print(f"No VMs found on {cloud_name}.")
 
 
