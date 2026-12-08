@@ -223,10 +223,8 @@ class TestLibcloudProviders:
             # Test List
             vms = provider.list_instances()
             assert len(vms) == 2
-            assert {vm["Name"] for vm in vms} == {
-                "existing-vm",
-                "test-vm",
-            }
+            # The provider now returns lower‑case keys.
+            assert {vm["name"] for vm in vms} == {"existing-vm", "test-vm"}
 
     def test_unsupported_methods(self, mock_driver):
         # Create a node mock that explicitly lacks the suspend/reboot methods

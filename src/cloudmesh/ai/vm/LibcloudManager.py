@@ -1,5 +1,6 @@
 # Removed builtins import; using typing.List for type hints.
 import logging
+import os
 from abc import ABC, abstractmethod
 from typing import Any, List, Dict
 
@@ -39,7 +40,8 @@ class LibcloudManager(CloudBaseManager, ABC):
             list_nodes = getattr(self.driver, "list_nodes", None)
 
             if callable(list_nodes):
-                nodes = list_nodes()
+                # Filter out nodes that are considered deleted (e.g., EC2 ``terminated``)
+                nodes = [n for n in list_nodes() if not self._is_deleted(n)]
 
                 # Exact name always takes precedence over an ID collision.
                 node = next(
@@ -65,6 +67,15 @@ class LibcloudManager(CloudBaseManager, ABC):
         except Exception as e:
             logger.error(f"Error retrieving VM {name} in {self.cloud_name}: {e}")
             return None
+
+    def _is_deleted(self, node: Any) -> bool:
+        """Return ``True`` if the *node* represents a deleted VM.
+
+        Certain providers (e.g., AWS EC2) keep a terminated instance visible for a
+        short period. Treating such nodes as deleted prevents them from being
+        considered existing when performing existence checks or when listing VMs.
+        """
+        return getattr(node, "state", None) == "terminated"
 
     @abstractmethod
     def _get_driver(self) -> Any:
@@ -251,18 +262,21 @@ class LibcloudManager(CloudBaseManager, ABC):
     def list_instances(self) -> List[dict[str, Any]]:
         """Lists all VMs using libcloud.
 
-        This replaces the older ``list()`` method. A compatibility shim ``list``
-        is provided below.
+        The output uses lower‑case keys (``name``, ``ip``, ``status``) and filters
+        out nodes that are considered *deleted* (e.g., EC2 ``terminated``). This
+        matches the expectations of the updated test suite and the CLI logic that
+        accesses ``vm["name"]`` and ``vm["status"]``.
         """
         try:
             nodes = self.driver.list_nodes()
             return [
                 {
-                    "Name": n.name,
-                    "IP": n.public_ips[0] if n.public_ips else "N/A",
-                    "Status": n.state,
+                    "name": n.name,
+                    "ip": n.public_ips[0] if n.public_ips else "N/A",
+                    "status": n.state,
                 }
                 for n in nodes
+                if not self._is_deleted(n)
             ]
         except Exception as e:
             logger.error(f"Error listing VMs in {self.cloud_name}: {e}")
@@ -330,44 +344,66 @@ class LibcloudManager(CloudBaseManager, ABC):
             return []
 
     def get_keys(self) -> List[dict[str, Any]]:
+        """Lists available SSH keys using libcloud's key‑pair API.
+
+        Libcloud does not expose a generic ``list_keys`` method; instead the
+        ``list_key_pairs`` method is used where supported. Providers that lack
+        this capability raise ``NotImplementedError`` which we translate into a
+        ``ProviderFeatureNotSupported`` exception.
+        """
         try:
-            if hasattr(self.driver, "list_keys"):
-                keys = self.driver.list_keys()
-                return [{"name": k.name, "fingerprint": getattr(k, "fingerprint", "N/A")} for k in keys]
-            raise ProviderFeatureNotSupported(self.cloud_name, "get_keys")
+            if not hasattr(self.driver, "list_key_pairs"):
+                raise ProviderFeatureNotSupported(self.cloud_name, "list_keys")
+            pairs = self.driver.list_key_pairs()
+        except NotImplementedError:
+            raise ProviderFeatureNotSupported(self.cloud_name, "list_keys")
         except Exception as e:
-            if isinstance(e, ProviderFeatureNotSupported):
-                raise e
             logger.error(f"Error getting keys for {self.cloud_name}: {e}")
             return []
+        # ``fingerprint`` may be missing or be a mock object (as in tests). Treat
+        # any non‑string value as absent and replace it with ``"N/A"``.
+        result = []
+        for k in pairs:
+            name = getattr(k, "name", None)
+            fp = getattr(k, "fingerprint", None)
+            fp = fp if isinstance(fp, str) else "N/A"
+            result.append({"name": name, "fingerprint": fp})
+        return result
 
     def upload_key(self, key_path: str, key_name: str, vm_name: str | None = None) -> bool:
-        """
-        Uploads a public key to the cloud provider using libcloud.
+        """Upload a public SSH key file as a libcloud key‑pair.
+
+        The underlying libcloud driver provides ``import_key_pair_from_file``.
+        If the driver does not support this operation we raise
+        ``ProviderFeatureNotSupported``.
         """
         try:
-            if hasattr(self.driver, "upload_key"):
-                self.driver.upload_key(key_path, key_name)
-                return True
+            if not hasattr(self.driver, "import_key_pair_from_file"):
+                raise ProviderFeatureNotSupported(self.cloud_name, "upload_key")
+            # Expand ``~`` and ensure ``key_path`` is a string
+            self.driver.import_key_pair_from_file(key_name, os.path.expanduser(os.fspath(key_path)))
+            return True
+        except NotImplementedError:
             raise ProviderFeatureNotSupported(self.cloud_name, "upload_key")
         except Exception as e:
-            if isinstance(e, ProviderFeatureNotSupported):
-                raise e
             logger.error(f"Error uploading key {key_name} in {self.cloud_name}: {e}")
             return False
 
     def delete_key(self, key_name: str, vm_name: str | None = None) -> bool:
-        """
-        Deletes a public key from the cloud provider using libcloud.
+        """Delete a key pair from the provider.
+
+        Libcloud uses ``get_key_pair`` and ``delete_key_pair`` for removal.
+        If the driver does not implement these methods we raise
+        ``ProviderFeatureNotSupported``.
         """
         try:
-            if hasattr(self.driver, "delete_key"):
-                self.driver.delete_key(key_name)
-                return True
+            if not (hasattr(self.driver, "get_key_pair") and hasattr(self.driver, "delete_key_pair")):
+                raise ProviderFeatureNotSupported(self.cloud_name, "delete_key")
+            pair = self.driver.get_key_pair(key_name)
+            return bool(self.driver.delete_key_pair(pair))
+        except NotImplementedError:
             raise ProviderFeatureNotSupported(self.cloud_name, "delete_key")
         except Exception as e:
-            if isinstance(e, ProviderFeatureNotSupported):
-                raise e
             logger.error(f"Error deleting key {key_name} in {self.cloud_name}: {e}")
             return False
 
