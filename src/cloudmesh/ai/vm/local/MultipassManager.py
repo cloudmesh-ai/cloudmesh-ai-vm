@@ -1,8 +1,7 @@
 import re
 import shlex
 import json
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import datetime
 
 # Removed builtins import; native list generics are used.
 from typing import Any, List
@@ -496,16 +495,19 @@ class Provider(LocalBaseManager):
         """
         for log_file, fmt in [("/var/log/cloud-init.log", "%w"), ("/var/log/cloud-init-output.log", "%y")]:
             try:
-                result = self._run_command([
-                    self.CLI,
-                    "exec",
-                    name,
-                    "--",
-                    "stat",
-                    "-c",
-                    fmt,
-                    log_file,
-                ], stream=False)
+                result = self._run_command(
+                    [
+                        self.CLI,
+                        "exec",
+                        name,
+                        "--",
+                        "stat",
+                        "-c",
+                        fmt,
+                        log_file,
+                    ],
+                    stream=False,
+                )
                 ts = result.stdout.strip()
                 dt = self._parse_timestamp(ts)
                 if dt:
@@ -794,9 +796,7 @@ class Provider(LocalBaseManager):
                 # Creation timestamp handling – only performed when the CLI asks for it.
                 if getattr(self, "include_date", False):
                     created_dt = self.get_creation_time(name)
-                    created_str = (
-                        created_dt.isoformat(sep=" ", timespec="seconds") if created_dt else ""
-                    )
+                    created_str = created_dt.isoformat(sep=" ", timespec="seconds") if created_dt else ""
                 else:
                     created_str = ""
                 formatted.append(
@@ -833,19 +833,19 @@ class Provider(LocalBaseManager):
                     # the underlying ``multipass`` command cannot be queried (as
                     # is the case in the unit tests where ``_run_command`` is a
                     # ``MagicMock`` returning a non‑string ``stdout``).
-                     placeholder.append(
-                         {
-                             "name": last_vm,
-                             "status": "Running",
-                             "ip": "",
-                             "image": "ubuntu",
-                             "flavor": "",
-                             "ttl": "N/A",
-                             "networks": "",
-                             "created": "",
-                             "__placeholder": True,
-                         }
-                     )
+                    placeholder.append(
+                        {
+                            "name": last_vm,
+                            "status": "Running",
+                            "ip": "",
+                            "image": "ubuntu",
+                            "flavor": "",
+                            "ttl": "N/A",
+                            "networks": "",
+                            "created": "",
+                            "__placeholder": True,
+                        }
+                    )
             except Exception:
                 pass
             return placeholder

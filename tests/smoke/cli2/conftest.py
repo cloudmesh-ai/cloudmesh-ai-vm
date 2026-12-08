@@ -6,12 +6,21 @@ contains only the minimal configuration for the provider being exercised.
 """
 
 import os
-import pytest
 import yaml
+import subprocess
+import json
+import pytest
 from click.testing import CliRunner
 
-from .cli_step_helper import setup_cli_config
+# setup_cli_config import removed – unused in this fixture.
 from .provider_params import PROVIDER_DEFAULTS
+
+# ---------------------------------------------------------------------------
+# Global debugging fixture for all CLI smoke tests.
+# ---------------------------------------------------------------------------
+from cloudmesh.ai.command._shared.context import state
+from tests.smoke.cli2 import shared_state
+from .debug_utils import debug_info
 
 # ---------------------------------------------------------------------------
 # Global test environment – make output deterministic for CI.
@@ -89,7 +98,6 @@ def cli_cfg(provider):
     # into a non‑existent instance. To make the test suite robust we verify that the
     # candidate actually exists; if it does not we fall back to the first running VM
     # reported by the provider's own ``list`` command.
-    import subprocess, json
 
     reuse_candidate = cfg.get("last_vm", {}).get(provider)
     valid_candidate = False
@@ -150,14 +158,6 @@ def cli_cfg(provider):
 def provider_info(provider):
     """Expose the full configuration dictionary for the given provider."""
     return PROVIDER_DEFAULTS[provider]
-
-# ---------------------------------------------------------------------------
-# Global debugging fixture for all CLI smoke tests.
-# ---------------------------------------------------------------------------
-import pytest
-from cloudmesh.ai.command._shared.context import state
-from tests.smoke.cli2 import shared_state
-from .debug_utils import debug_info
 
 
 @pytest.fixture(autouse=True)

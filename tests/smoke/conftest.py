@@ -135,6 +135,7 @@ def ssh_key():
     # No existing key pair – generate a temporary one.
     import tempfile
     import shutil
+
     temp_dir = tempfile.mkdtemp(prefix="cloudmesh_ssh_key_")
     priv_path = Path(temp_dir) / "id_rsa"
     pub_path = priv_path.with_suffix(".pub")

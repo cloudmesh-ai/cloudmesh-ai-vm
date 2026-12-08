@@ -46,9 +46,7 @@ def default(
     # a successful operation (e.g., ``cmx vm start``) and simplifies the command
     # in environments where ``multipass info`` may be unreliable.
     state.set_last_vm(cloud_name, name)
-    console.print(
-        f"Set VM [bold green]{name}[/bold green] as default for cloud [bold blue]{cloud_name}[/bold blue]."
-    )
+    console.print(f"Set VM [bold green]{name}[/bold green] as default for cloud [bold blue]{cloud_name}[/bold blue].")
 
 
 cmd = default
