@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from tests.smoke.cli_helper import cli_step, setup_cli_config
 from cloudmesh.ai.command import vm
 from cloudmesh.ai.vm.state_manager import StateManager
+from .debug_utils import print_cli_command
 
 
 @contextmanager
@@ -63,6 +64,10 @@ def run_cli(config_path: str, runner, *args):
     # Preserve any existing OS_CLOUD value and temporarily unset it.
     original_os_cloud = os.environ.pop("OS_CLOUD", None)
     try:
+        # Show the exact CLI command that will be executed for uniform debugging.
+        # The Cloudmesh CLI expects the ``cmx vm`` prefix followed by the arguments.
+        # ``args`` is already a tuple of the sub‑command and its options.
+        print_cli_command("cmx vm", *args)
         with using_config(config_path):
             return runner.invoke(vm.vm_group, list(args))
     finally:

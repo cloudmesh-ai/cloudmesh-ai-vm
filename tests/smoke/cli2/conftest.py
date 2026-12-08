@@ -79,3 +79,41 @@ def cli_cfg(tmp_path_factory, provider):
 def provider_info(provider):
     """Expose the full configuration dictionary for the given provider."""
     return PROVIDER_DEFAULTS[provider]
+
+# ---------------------------------------------------------------------------
+# Global debugging fixture for all CLI smoke tests.
+# ---------------------------------------------------------------------------
+import pytest
+from cloudmesh.ai.command._shared.context import state
+from tests.smoke.cli2 import shared_state
+from .debug_utils import debug_info
+
+
+@pytest.fixture(autouse=True)
+def debug_cli_test(request):
+    """Automatically prints useful debugging information for each CLI test.
+
+    The output includes the provider name (if the test uses the ``provider``
+    fixture), the path to the temporary ``clouds.yaml`` configuration (``cli_cfg``),
+    the internal ``StateManager`` config path, the ``last_vm`` value stored in the
+    state manager for the current provider, and the VM name stored in
+    ``shared_state`` (when available).
+
+    This fixture is lightweight and does not interfere with test execution – it
+    simply emits banners before each test runs, which aids troubleshooting when
+    a test hangs or fails.
+    """
+    # Resolve optional fixtures safely – not all tests provide them.
+    provider = request.getfixturevalue("provider") if "provider" in request.fixturenames else None
+    cli_cfg = request.getfixturevalue("cli_cfg") if "cli_cfg" in request.fixturenames else None
+    vm_name = shared_state.state.get("vm_name")
+
+    # Simple prints for debugging – no Rich formatting.
+    debug_info(
+        request.node.name,
+        provider=provider,
+        cli_cfg=cli_cfg,
+        vm_name=vm_name,
+        state_path=state._manager.config_path,
+        last_vm=state.get_last_vm(provider) if provider else None,
+    )

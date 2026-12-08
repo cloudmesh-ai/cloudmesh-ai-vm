@@ -3,6 +3,8 @@ import yaml
 
 from tests.smoke.cli2.cli_step_helper import cli_step, run_cli
 from tests.smoke.cli2.banner_signature import banner_signature
+from cloudmesh.ai.command._shared.context import state
+from .debug_utils import debug_info
 
 
 @banner_signature
@@ -22,19 +24,31 @@ def test_provider_list_and_set(runner, tmp_path):
     default_cloud = cfg.get("default_cloud")
     assert default_cloud, "default_cloud not defined in the Cloudmesh config"
 
-    # Create a temporary config that mirrors the real one but forces the default
-    # cloud to the discovered value. This isolates the test from any stray
-    # OS_CLOUD environment state.
+    # ---------------------------------------------------------------------
+    # Prepare a temporary configuration path before printing debug info.
     import shutil
 
     tmp_cfg_path = tmp_path / "clouds.yaml"
     shutil.copy(real_cfg_path, tmp_cfg_path)
+
+    # Debug information: provider, clouds.yaml paths, and any last VM recorded.
+    # ---------------------------------------------------------------------
+    debug_info(
+        "test_provider_list_and_set",
+        provider=default_cloud,
+        cli_cfg=str(tmp_cfg_path),
+        state_path=state._manager.config_path,
+        last_vm=state.get_last_vm(default_cloud),
+    )
     # Update the default_cloud field in the temporary file.
     with open(tmp_cfg_path, "r") as f:
         tmp_cfg = yaml.safe_load(f) or {}
     tmp_cfg["default_cloud"] = default_cloud
     with open(tmp_cfg_path, "w") as f:
         yaml.safe_dump(tmp_cfg, f)
+
+    # Debug: path to the temporary clouds.yaml used for the test is already
+    # included in the call to ``debug_info`` above (cli_cfg argument).
 
     # Provider list – confirm the default provider appears in the output.
     with cli_step(f"Listing providers ({default_cloud})", timer_name="provider_list") as step:
