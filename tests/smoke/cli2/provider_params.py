@@ -94,5 +94,11 @@ def _load_default_provider() -> str:
 
 
 # ``ALL_PROVIDERS`` now contains only the default provider, ensuring the smoke suite
-# runs a single iteration per test module.
-ALL_PROVIDERS = list(PROVIDER_DEFAULTS.keys())
+# runs a single iteration per test module. The default provider is read from the
+# user's Cloudmesh configuration file (``~/.config/cloudmesh/clouds.yaml``) at import
+# time using the helper ``_load_default_provider`` defined above. If the configuration
+# file cannot be found or does not contain a ``default_cloud`` entry we fall back to
+# ``multipass`` – a provider that is guaranteed to be present in ``PROVIDER_DEFAULTS``.
+# The result is a list containing exactly one provider name.
+DEFAULT_PROVIDER = _load_default_provider()
+ALL_PROVIDERS = [DEFAULT_PROVIDER]
