@@ -34,8 +34,21 @@ def test_vm_run_command(provider, provider_info, cli_cfg, runner):
     # phase. If it is missing we abort – the smoke‑test lifecycle expects the
     # start phase to have run before this one.
     vm_name = shared_state.state.get("vm_name")
+    # If the shared state does not contain the VM name (e.g., when the previous
+    # phase was executed in a separate process), fall back to the persisted
+    # ``last_vm`` entry managed by ``StateManager``. This avoids unnecessarily
+    # creating a new VM when a valid one already exists.
     if not vm_name:
-        # Fallback: start a VM on the fly. This mirrors the logic in the key‑
+        # ``state`` is the ``StateProxy`` that wraps the global ``StateManager``.
+        # It knows the active provider through the ``provider`` fixture.
+        try:
+            vm_name = state.get_last_vm(provider)
+        except Exception:
+            vm_name = None
+
+    # If we still have no VM name, create a temporary one as a last‑resort.
+    if not vm_name:
+        # Fallback: start a VM on the fly. This mirrors the logic in the key-
         # management test but is rarely exercised in the normal test order.
         try:
             username = get_results_username(config_path=cli_cfg)

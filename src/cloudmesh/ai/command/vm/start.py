@@ -137,7 +137,16 @@ def start(
         else:
             list_fn = getattr(provider, "list_instances", None)
             existing = list_fn() if callable(list_fn) else []
-        existing_vms = {vm["name"]: vm for vm in (existing or []) if isinstance(vm, dict) and vm.get("name")}
+        # Filter out synthetic placeholder entries which may be present when the
+        # underlying provider cannot be queried (e.g., during unit test mocks).
+        # Placeholders have a ``__placeholder`` flag and should not be considered
+        # real VMs for existence checks – otherwise ``cmx vm start`` would raise
+        # a "VM already exists" error for a name that is merely a placeholder.
+        existing_vms = {
+            vm["name"]: vm
+            for vm in (existing or [])
+            if isinstance(vm, dict) and vm.get("name") and not vm.get("__placeholder")
+        }
         for vm_name in vms_to_start:
             existing_vm = existing_vms.get(vm_name)
             if existing_vm is None:
