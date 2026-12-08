@@ -178,7 +178,27 @@ def upload_key(ctx: click.Context, key_path: str = None, name: str = None):
     if not name:
         name = config.get("key_name")
 
-    if provider.upload_key(key_path, name):
+    # ---------------------------------------------------------------------
+    # Resolve a VM name for providers that manage keys on a per‑VM basis.
+    # Multipass and Lima require a ``vm_name`` argument for ``upload_key``.
+    # For other providers the extra argument is ignored or the method does
+    # not support VM‑specific keys, so we omit it.
+    # ---------------------------------------------------------------------
+    vm_name: str | None = None
+    if provider.cloud_name in ("multipass", "lima"):
+        # ``resolve_vm_name`` will raise a ClickException if no VM is found,
+        # which is appropriate because uploading a key without a target VM is
+        # an error for these local providers.
+        from cloudmesh.ai.command._shared.context import resolve_vm_name
+
+        vm_name = resolve_vm_name(ctx, None)
+
+    # Attempt to upload the key, providing the VM name when applicable.
+    if vm_name:
+        success = provider.upload_key(key_path, name, vm_name)
+    else:
+        success = provider.upload_key(key_path, name)
+    if success:
         console.print(f"Successfully uploaded key [bold green]{key_path}[/bold green].")
     else:
         raise VMCommandError(f"Failed to upload key {key_path}.")

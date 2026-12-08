@@ -1,3 +1,4 @@
+# test comment
 import click
 
 from cloudmesh.ai.command._shared.context import (
@@ -7,6 +8,10 @@ from cloudmesh.ai.command._shared.context import (
 from cloudmesh.ai.command._shared import ui
 from cloudmesh.ai.command._shared.exceptions import handle_errors
 from cloudmesh.ai.command._shared.ui import render_table
+
+import json
+import yaml
+from cloudmesh.ai.command._shared.context import state
 
 
 # ---------------------------------------------------------------------------
@@ -39,11 +44,11 @@ def _render_vms(cloud_name, vms):
     if not vms:
         return False
 
-    # Column definitions – order mirrors the historic output.
-    headers = ["Name", "Status", "IP", "Image", "Flavor", "TTL", "Networks"]
+    # Column definitions – prepend a marker column for the last VM.
+    last_vm_name = state.get_last_vm(cloud_name)
+    headers = ["", "Name", "Status", "IP", "Image", "Flavor", "TTL", "Networks"]
     rows: list[list[str]] = []
     for vm in vms:
-        # ``vm`` may be a dict, a dataclass, or an object with attribute access.
         name = getattr(vm, "name", vm.get("name") if isinstance(vm, dict) else "Unknown")
         status = getattr(vm, "status", vm.get("status") if isinstance(vm, dict) else "Unknown")
         ip = getattr(vm, "ip", vm.get("ip") if isinstance(vm, dict) else "Unknown")
@@ -57,8 +62,10 @@ def _render_vms(cloud_name, vms):
         )
         if isinstance(networks, (list, tuple)):
             networks = ", ".join(str(n) for n in networks)
+        marker = "*" if name == last_vm_name else ""
         rows.append(
             [
+                marker,
                 str(name),
                 str(status),
                 str(ip),
@@ -79,10 +86,16 @@ def _render_vms(cloud_name, vms):
 
 @list_group.command(name="vms")
 @click.pass_context
-@click.option("--json", is_flag=True, help="Output in JSON format")
+@click.option("--json", "as_json", is_flag=True, help="Output in JSON format")
+@click.option(
+    "--yaml",
+    "as_yaml",
+    is_flag=True,
+    help="Output in YAML format (default is formatted table)",
+)
 @vm_options
 @handle_errors
-def list_vms(ctx: click.Context, json: bool = False, **kwargs):
+def list_vms(ctx: click.Context, as_json: bool = False, as_yaml: bool = False, **kwargs):
     """List VMs."""
     all_flag = getattr(ctx.obj, "list_all", False)
     if all_flag:
@@ -115,15 +128,19 @@ def list_vms(ctx: click.Context, json: bool = False, **kwargs):
                     list_fn = getattr(provider, "list_instances", None)
                     vms = list_fn() if callable(list_fn) else []
                 if vms:
-                    if json:
+                    if as_json:
                         all_vms_data[cloud_name] = vms
                     if _render_vms(cloud_name, vms):
                         any_vms = True
             except Exception as e:
                 ui.console.print(f"Could not list VMs for provider {cloud_name}: {e}")
 
-        if json:
+        if as_json:
             ui.console.print(json.dumps(all_vms_data, indent=4))
+            return
+        if as_yaml:
+            yaml_str = yaml.safe_dump(all_vms_data, sort_keys=False, default_flow_style=False)
+            ui.console.print(yaml_str)
             return
 
         if not any_vms:
@@ -137,8 +154,12 @@ def list_vms(ctx: click.Context, json: bool = False, **kwargs):
     else:
         list_fn = getattr(provider, "list_instances", None)
         vms = list_fn() if callable(list_fn) else []
-    if json:
+    if as_json:
         ui.console.print(json.dumps({cloud_name: vms}, indent=4))
+        return
+    if as_yaml:
+        yaml_str = yaml.safe_dump({cloud_name: vms}, sort_keys=False, default_flow_style=False)
+        ui.console.print(yaml_str)
         return
 
     if not _render_vms(cloud_name, vms):

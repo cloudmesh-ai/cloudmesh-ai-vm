@@ -1415,9 +1415,15 @@ class OpenstackManager(CloudBaseManager):
                 logger.error(f"VM {name} not found.")
                 return None
 
+            # Check if a floating IP already exists for this VM; reuse it if present.
+            existing_ip = self._get_floating_ip(name)
+            if existing_ip:
+                return existing_ip
+
             # Ensure the VM is active and network is ready
             if not self.wait_for_active(name):
                 logger.error(f"VM {name} failed to become active. Skipping FIP assignment.")
+                return None
             # -----------------------------------------------------------------
             # Determine a reliable Cloudmesh username for the floating IP description.
             # The logic combines the best aspects of the two diverging branches:
@@ -1579,30 +1585,22 @@ class OpenstackManager(CloudBaseManager):
                 logger.error(f"VM {name} not found in {self.cloud_name}")
                 return False
 
-            # Find floating IPs
-            fips = getattr(node, "public_ips", [])
-            if not fips:
+            # Retrieve the floating IP associated with this VM.
+            fip_address = self._get_floating_ip(name)
+            if not fip_address:
                 return False
-
-            # We assume the first public IP is the floating IP to release
-            fip_address = fips[0]
             conn = self._get_sdk_conn()
-            fip = conn.network.find_floating_ip(fip_address)
+            fip = conn.network.find_ip(fip_address)
 
             if fip:
                 try:
-                    # Attempt to remove from server first, but ignore 404/failures
-                    # because some environments (like Chameleon TACC) fail the detach call.
-                    conn.compute.remove_floating_ip_from_server(node, fip)
-                except Exception as detach_e:
-                    from cloudmesh.ai.vm.logger import logger
-
-                    logger.debug(f"Detach failed (expected on some clouds): {detach_e}")
-
-                # Delete the IP
-                conn.network.delete_floating_ip(fip)
-                return True
-
+                    # Delete the IP
+                    conn.network.delete_ip(fip)
+                    return True
+                except Exception:
+                    # Silently ignore any deletion error – the caller will interpret a
+                    # failure as "no IP released".
+                    pass
             return False
         except Exception as e:
             from cloudmesh.ai.vm.logger import logger

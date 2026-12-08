@@ -1,13 +1,13 @@
 import sys
 import traceback
 
-import yaml
 from cloudmesh.ai.common.stopwatch import StopWatch
 from rich.console import Console
 from rich.text import Text
 
 from cloudmesh.ai.command.vm._shared.context import state
 from cloudmesh.ai.vm.state_manager import StateManager
+import yaml
 
 
 def print_header(msg):
@@ -114,3 +114,47 @@ def setup_cli_config(tmp_path, provider_name, config_data):
     state.set_manager(new_manager)
 
     return str(config_file)
+
+
+# ---------------------------------------------------------------------------
+# Helper functions for persisting the reusable VM name in the temporary clouds.yaml
+# ---------------------------------------------------------------------------
+
+
+def read_cli2_reuse_vm(config_path: str) -> str | None:
+    """Return the value of the ``cli2_reuse_vm`` key from a temporary clouds.yaml.
+
+    The smoke‑test suite creates a temporary ``clouds.yaml`` for each provider.
+    By storing the name of a VM that has already been started we can reuse that
+    VM in subsequent test runs without needing an external environment variable.
+    If the key is missing, the function returns ``None``.
+    """
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        # The reusable name is stored at the top level of the file (outside the
+        # ``clouds`` mapping) to keep it independent of provider‑specific schema.
+        return data.get("cli2_reuse_vm")
+    except Exception:
+        # Any error (file missing, parse problem) is treated as "no reuse".
+        return None
+
+
+def write_cli2_reuse_vm(config_path: str, vm_name: str) -> None:
+    """Write/overwrite the ``cli2_reuse_vm`` key in a temporary clouds.yaml.
+
+    The function loads the existing configuration, updates (or creates) the
+    ``cli2_reuse_vm`` entry, and writes the YAML back to disk. Errors are ignored
+    because the reuse feature is optional – a failure to persist should not cause
+    the test suite to abort.
+    """
+    try:
+        with open(config_path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        data["cli2_reuse_vm"] = vm_name
+        with open(config_path, "w", encoding="utf-8") as f:
+            yaml.safe_dump(data, f)
+    except Exception:
+        # Silently ignore any persistence problems; the suite will simply fall
+        # back to creating a fresh VM on the next run.
+        pass
